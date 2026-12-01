@@ -254,6 +254,79 @@ def delete_session(session_id: str, user_id: int) -> bool:
     )
     return affected > 0
 
+def find_by_account(account: str) -> dict|None :
+    """ 按 username / email / phone 三者之一查用户（登录多态入口）。
+    返回安全字段（不含 password_hash）；查不到返回 None。
+    手机号要求调用方传入已归一化的 E.164 形式（+国家码号码），
+    归一化统一在 otp_store.normalize_target 完成，本层只认结果。
+    """
+    value=(account or "").strip()
+    if not value:
+        return None
+    probe=value.lower()
+    rows = query(
+        "select id, uuid, username, email, phone, role, status, created_at "
+        "from users where username = %s or email = %s or phone = %s",
+        (value, probe, probe),
+    )
+    return rows[0] if rows else None
+
+
+def create_with_identity(username: str, password: str, email: str | None = None,
+                         phone: str | None = None) -> dict | None:
+    """带身份创建用户（邮箱/手机号注册主路径）。
+
+    契约：调用前必须已完成 OTP 验证（otp_store.verify 返回 True），
+    因此这里直接把 email_verified / phone_verified 置 1。
+    直接调用本函数而跳过验证 = 越权注册。
+
+    返回新用户安全字段 dict；username/email/phone 任一冲突返回 None（上层转 409）。
+    email 归一化为小写，空白与 None 一律折成 NULL（避免空串占用唯一索引）。
+    """
+    email=(email or "").strip().lower() or None
+    phone=(phone or "").strip() or None
+    if not email and not phone:
+        raise ValueError("必须提供邮箱或手机号")
+    if query(
+        "select id from users where username=%s or email=%s or phone=%s",
+        (username, email, phone),
+    ):
+        return None
+    pw_hash = hash_password(password)
+    user_uuid = str(uuid.uuid4())
+    try:
+        with transaction() as cur:
+            cur.execute(
+                "INSERT INTO users "
+                "(uuid, username, password_hash, email, email_verified, "
+                " phone, phone_verified, role, status) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, 'user', 1)",
+                (user_uuid, username, pw_hash, email,
+                 1 if email else 0, phone, 1 if phone else 0),
+            )
+            user_id = cur.lastrowid
+            cur.execute("INSERT INTO quotas (user_id) VALUES (%s)", (user_id,))
+    except IntegrityError:
+        return None
+    return get_user_by_uuid(user_uuid)
+
+def update_password(user_id:int,new_password:str)->bool:
+    """改密：同一原子操作 +1 token_version，吊销该用户全部已签发 JWT。
+
+    契约：收明文，本函数负责哈希，保证落库必是 bcrypt 串。
+    JWT 无状态、服务端不查库即认，改密意味旧凭据环境可能不安全，
+    故必须同时递增版本号——校验侧比对 payload["ver"] 与 users.token_version，
+    不一致即 401，一次更新实现全端登出。
+    返回 False 表示 user_id 不存在。
+    """
+    pw_hash=hash_password(new_password)
+    affected = execute(
+        "UPDATE users SET password_hash = %s, token_version = token_version + 1 "
+        "WHERE id = %s",
+        (pw_hash, user_id),
+    )
+    return affected>0
+
 
 if __name__ == "__main__":
     uname = f"smoke_{uuid.uuid4().hex[:8]}"
@@ -266,3 +339,4 @@ if __name__ == "__main__":
     sid = create_session(a["id"], title="测试会话")
     print("list_sessions ->", list_sessions(a["id"]))
     print("get_session_for_user ->", get_session_for_user(sid, a["id"]) is not None)
+
