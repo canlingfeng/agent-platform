@@ -39,6 +39,31 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 .auth-actions .ghost:hover { background: #e8eaed; }
 .error { color: #d93025; font-size: 13px; min-height: 18px; margin-top: 10px; }
 
+/* ---------- 三态切换：标签 + 字段显隐 ---------- */
+.auth-tabs { display: flex; gap: 4px; margin-bottom: 18px; border-bottom: 1px solid #e8e8eb; }
+.auth-tab {
+  flex: 1; padding: 8px 4px; font-size: 13px; color: #5f6368;
+  border-bottom: 2px solid transparent; border-radius: 0;
+}
+.auth-tab.active { color: #1a73e8; border-bottom-color: #1a73e8; font-weight: 600; }
+
+/* 按 data-mode 显隐字段：JS 给 #auth 设置 data-mode="login|register|reset" */
+#auth[data-mode="login"]    .register-only, #auth[data-mode="login"]    .reset-only   { display: none; }
+#auth[data-mode="register"] .login-only,    #auth[data-mode="register"] .reset-only   { display: none; }
+#auth[data-mode="reset"]    .login-only,    #auth[data-mode="reset"]    .register-only{ display: none; }
+
+/* 验证码行：输入框 + 发送按钮并排 */
+.code-row { display: flex; gap: 8px; }
+.code-row input { flex: 1; margin-bottom: 12px; }
+.code-btn {
+  flex-shrink: 0; padding: 0 12px; margin-bottom: 12px;
+  font-size: 13px; color: #1a73e8; border: 1px solid #1a73e8; border-radius: 8px;
+  background: #fff; white-space: nowrap;
+}
+.code-btn:hover:not(:disabled) { background: #e8f0fe; }
+.code-btn:disabled { color: #9aa0a6; border-color: #dfe1e5; cursor: not-allowed; }
+.auth-actions button:disabled { opacity: .6; cursor: not-allowed; }
+
 /* ---------- 主界面骨架：左栏 + 右主区 ---------- */
 #app { display: flex; height: 100vh; }
 

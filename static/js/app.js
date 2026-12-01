@@ -12,7 +12,80 @@ const state = {
   queue: [],        // 流式期间用户继续发的消息，先进这里排队（FIFO），流结束自动发
   controller: null, // 当前流式的 AbortController，用于"停止"按钮中断 fetch
   usage: null,      // 用量快照 {turn_tokens,used_tokens,limit_tokens,...,capped}，顶栏展示用
+  authMode: "login",// 认证面板当前模式：login / register / reset
+  authBusy: false,  // 认证请求进行中标志：true 时禁止重复提交（防连点建两个号）
 };
+
+// —— 验证码倒计时状态 ——
+// 用"到期时间戳"而不是计数器：浏览器切后台会节流 setInterval，
+// 用 Date.now() 计算剩余秒数才不会因节流而走偏。
+let codeDeadline = 0;        // 发送成功后的到期时间戳（毫秒）；0 表示未在冷却
+let codeTimer = null;        // setInterval 句柄，切模式/重置时清掉
+const CODE_COOLDOWN = 60;    // 前端展示用的冷却秒数；真正的限频在后端（429 为准）
+
+// 启动验证码倒计时：按钮显示剩余秒数并禁用，到期自动恢复。
+function startCodeCountdown(seconds) {
+  codeDeadline = Date.now() + seconds * 1000;
+  const btn = $("btn-send-code");
+  if (codeTimer) clearInterval(codeTimer);
+  const tick = () => {
+    const left = Math.max(0, Math.ceil((codeDeadline - Date.now()) / 1000));
+    if (left === 0) {
+      btn.disabled = false;
+      btn.textContent = "发送验证码";
+      clearInterval(codeTimer);
+      codeTimer = null;
+      codeDeadline = 0;
+    } else {
+      btn.disabled = true;
+      btn.textContent = `${left}s 后重试`;
+    }
+  };
+  tick();
+  codeTimer = setInterval(tick, 1000);
+}
+
+// 切换认证模式：更新 data-mode（CSS 据此显隐字段）、标签高亮、清空提示与倒计时。
+function setAuthMode(mode) {
+  state.authMode = mode;
+  $("auth").setAttribute("data-mode", mode);
+  document.querySelectorAll(".auth-tab").forEach((tab) => {
+    tab.classList.toggle("active", tab.dataset.tab === mode);
+  });
+  $("auth-msg").textContent = "";
+  // 切换模式时清掉倒计时（不同场景的码各算各的，别让 register 的冷却影响 reset）
+  if (codeTimer) { clearInterval(codeTimer); codeTimer = null; }
+  codeDeadline = 0;
+  const btn = $("btn-send-code");
+  btn.disabled = false;
+  btn.textContent = "发送验证码";
+}
+
+// 发送验证码：从当前模式取邮箱，scene 由前端模式决定（后端会强校验，防篡改）。
+async function sendCode() {
+  if (state.authBusy) return;
+  const email = $("auth-email").value.trim();
+  if (!email) { $("auth-msg").textContent = "请先填写邮箱"; return; }
+  state.authBusy = true;
+  const btn = $("btn-send-code");
+  btn.disabled = true;
+  btn.textContent = "发送中…";
+  try {
+    const scene = state.authMode === "reset" ? "reset_password" : "register";
+    await api.sendCode(email, scene);
+    $("auth-msg").style.color = "#1a73e8";
+    $("auth-msg").textContent = "验证码已发送，请查收（5 分钟内有效）";
+    startCodeCountdown(CODE_COOLDOWN);
+  } catch (e) {
+    $("auth-msg").style.color = "#d93025";
+    $("auth-msg").textContent = e.message;
+    // 429：用后端返回的 retry_after 校正倒计时，不用前端硬编码的 60
+    if (e.status === 429 && e.retryAfter) startCodeCountdown(e.retryAfter);
+    else { btn.disabled = false; btn.textContent = "发送验证码"; }
+  } finally {
+    state.authBusy = false;
+  }
+}
 
 // 请求序号：每次"选中会话"自增 1，用于丢弃过期的异步响应（防乱序渲染）
 let reqSeq = 0;
@@ -112,24 +185,65 @@ async function boot() {
   }
 }
 
-// 登录 / 注册：成功后存 token，切到主界面并拉会话
+// 认证主入口：按 mode 分派到登录 / 注册 / 找回密码。
+// 登录/注册成功后存 token 进主界面；找回密码成功不返回 token，提示重新登录。
 async function doAuth(mode) {
-  const u = $("auth-user").value.trim();
-  const p = $("auth-pass").value;
+  if (state.authBusy) return;          // 防重复提交：连点只处理第一次
+  const msg = $("auth-msg");
+  msg.style.color = "#d93025";
+  msg.textContent = "";
+
   try {
-    const data = mode === "login"
-      ? await api.login(u, p)
-      : await api.register(u, p);
-    api.setToken(data.access_token);   // 关键：把 JWT 存进 localStorage
-    const name = whoami();
-    if (name) $("user-name").textContent = name;
-    showApp();
-    await refreshSessions();
-    loadConfig();          // 登录/注册成功后也拉一次运行配置，否则胶囊停在"配置不可用"
-    refreshUsage();        // 新登录用户也要看到自己的当日用量
+    if (mode === "login") {
+      const account = $("auth-account").value.trim();
+      const password = $("auth-pass").value;
+      if (!account || !password) { msg.textContent = "请填写账号和密码"; return; }
+      state.authBusy = true;
+      const data = await api.login(account, password);
+      enterApp(data);                  // 存 token + 切界面 + 拉数据
+    } else if (mode === "register") {
+      const username = $("auth-user").value.trim();
+      const password = $("auth-pass").value;
+      const email = $("auth-email").value.trim();
+      const code = $("auth-code").value.trim();
+      if (!username || !password || !email || !code) {
+        msg.textContent = "请填写全部字段"; return;
+      }
+      state.authBusy = true;
+      const data = await api.register(username, password, email, code);
+      enterApp(data);
+    } else if (mode === "reset") {
+      const email = $("auth-email").value.trim();
+      const code = $("auth-code").value.trim();
+      const newPassword = $("auth-newpass").value;
+      if (!email || !code || !newPassword) { msg.textContent = "请填写全部字段"; return; }
+      state.authBusy = true;
+      await api.resetPassword(email, code, newPassword);
+      // 改密成功：旧 token 全部失效，不自动登录，切回登录态让用户重新登
+      msg.style.color = "#1a73e8";
+      msg.textContent = "密码已重置，请重新登录";
+      setAuthMode("login");
+    }
   } catch (e) {
-    $("auth-msg").textContent = e.message;
+    msg.style.color = "#d93025";
+    msg.textContent = e.message;
+  } finally {
+    state.authBusy = false;
   }
+}
+
+// 登录/注册成功后的公共收尾：存 token → 显示用户名 → 切主界面 → 拉会话/配置/用量。
+function enterApp(data) {
+  api.setToken(data.access_token);     // JWT 存进 localStorage（XSS 取舍见下方注释）
+  const name = whoami();
+  if (name) $("user-name").textContent = name;
+  showApp();
+  refreshSessions();
+  loadConfig();
+  refreshUsage();
+  // 安全取舍：token 存 localStorage 便于 SPA 刷新保持登录，但 XSS 可读取。
+  // 生产 hardening 方向：改用 HttpOnly + Secure Cookie（JS 读不到，抗 XSS），
+  // 需后端配合 Set-Cookie 与 CSRF 防护；当前 SPA 场景接受此取舍。
 }
 
 // ==================== 会话列表 ====================
@@ -804,7 +918,11 @@ function togglePopover(id) {
 // ==================== 界面切换 ====================
 
 // auth 与 app 两个容器互斥显示
-function showAuth() { $("auth").style.display = "block"; $("app").style.display = "none"; }
+function showAuth() {
+  setAuthMode("login");              // 默认落在登录态，确保 data-mode 与 CSS 显隐生效
+  $("auth").style.display = "block";
+  $("app").style.display = "none";
+}
 function showApp()  { $("auth").style.display = "none";   $("app").style.display = "flex"; }
 
 // 登出：清 token 后刷新页面回到登录态
@@ -814,8 +932,14 @@ function logout() { api.clearToken(); location.reload(); }
 
 // 事件绑定：等 DOM 就绪再绑，避免取不到元素
 window.addEventListener("DOMContentLoaded", () => {
+  // 认证三态：标签切换 + 三个提交按钮 + 发送验证码
+  document.querySelectorAll(".auth-tab").forEach((tab) => {
+    tab.onclick = () => setAuthMode(tab.dataset.tab);
+  });
   $("btn-login").onclick = () => doAuth("login");
   $("btn-register").onclick = () => doAuth("register");
+  $("btn-reset").onclick = () => doAuth("reset");
+  $("btn-send-code").onclick = sendCode;
   $("btn-new").onclick = newSession;
   $("btn-send").onclick = send;
   $("btn-logout").onclick = logout;

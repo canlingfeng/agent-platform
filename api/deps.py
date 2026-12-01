@@ -41,6 +41,9 @@ def create_access_token(user: dict) -> str:
         "sub": str(user["id"]),
         "username": user["username"],
         "role": user.get("role", "user"),
+        # token_version 快照：改密/吊销时库里 +1，旧 token 的 ver 对不上即失效。
+        # 老用户可能没有该字段（get_user_by_id 已补列），用 .get 兜底 0。
+        "ver": int(user.get("token_version", 0) or 0),
         "exp": expire,
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
@@ -63,6 +66,14 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="用户不存在",
+        )
+    # token_version 校验：JWT 里的 ver 是签发时的版本号快照，库里 +1 后
+    # 旧 token 的 ver 落后 → 401。这是改密/吊销后全端登出的落地。
+    # payload.get("ver", 0) 兼容老 token（没有 ver 字段），库里 version≥1 时自然失配。
+    if int(payload.get("ver", 0) or 0) != int(user.get("token_version", 0) or 0):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="登录状态已失效，请重新登录",
         )
     # 双保险：authenticate 已拦截禁用用户登录，但 token 可能是在禁用前签发的，
     # 所以每次请求都再校验一次 status，确保禁用即时生效（无需等 token 过期）

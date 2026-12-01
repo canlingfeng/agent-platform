@@ -65,15 +65,46 @@ def authenticate(username: str, password: str) -> dict | None:
     return get_user_by_uuid(user["uuid"])
 
 
+def authenticate_account(account: str, password: str) -> dict | None:
+    """多态登录认证：account 可为用户名 / 邮箱 / 手机号。
+
+    返回安全字段 dict（含 token_version 供 JWT 签发），失败一律 None。
+
+    时序防护：查不到用户时也执行一次 bcrypt 校验（用一个固定的假哈希），
+    让"账号不存在"与"密码错误"两条路径耗时接近，防攻击者用响应时间差
+    枚举账号是否存在（timing attack，时序侧信道）。
+    """
+    # 假哈希对应一个随机密码，永远校验失败，只用于消耗等量的 bcrypt 计算
+    dummy_hash = "$2b$12$C6UzMDM.H6dfI/f/IKcEe.6ugbs8wcuZ9lv2.ZJEqMk.xiMQhJHi"
+    value = (account or "").strip()
+    if not value:
+        verify_password(password, dummy_hash)
+        return None
+    probe = value.lower()
+    rows = query(
+        "SELECT id, uuid, username, password_hash, status, token_version "
+        "FROM users WHERE username=%s or email=%s or phone=%s",
+        (value, probe, probe),
+    )
+    user = rows[0] if rows else None
+    hashed = user["password_hash"] if user else dummy_hash
+    ok = verify_password(password, hashed)
+    if user is None or not ok or user.get("status") != 1:
+        return None
+    execute("UPDATE users SET last_login_at=%s WHERE id=%s",
+            (datetime.now(timezone.utc), user["id"]))
+    return get_user_by_uuid(user["uuid"])
+
+
 def get_user_by_uuid(user_uuid: str) -> dict | None:
-    rows = query("SELECT id, uuid, username, role, status, created_at "
+    rows = query("SELECT id, uuid, username, role, status, token_version, created_at "
                  "FROM users WHERE uuid=%s", (user_uuid,))
     return rows[0] if rows else None
 
 
 def get_user_by_id(user_id: int) -> dict | None:
     """按内部主键 id 取用户（JWT 解析出 sub=user_id 后用）。只返回安全字段。"""
-    rows = query("SELECT id, uuid, username, role, status, created_at "
+    rows = query("SELECT id, uuid, username, role, status, token_version, created_at "
                  "FROM users WHERE id=%s", (user_id,))
     return rows[0] if rows else None
 
@@ -265,7 +296,7 @@ def find_by_account(account: str) -> dict|None :
         return None
     probe=value.lower()
     rows = query(
-        "select id, uuid, username, email, phone, role, status, created_at "
+        "select id, uuid, username, email, phone, role, status, token_version, created_at "
         "from users where username = %s or email = %s or phone = %s",
         (value, probe, probe),
     )

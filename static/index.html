@@ -9,18 +9,41 @@
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
-  <!-- ========== 登录 / 注册界面（无 token 时显示） ========== -->
+  <!-- ========== 登录 / 注册 / 找回密码界面（无 token 时显示） ========== -->
+  <!-- 三态共用一张卡片，靠 data-mode 切换可见字段；JS 里 doAuth(mode) 按模式调不同接口 -->
   <div id="auth" style="display:none">
     <div class="auth-card">
       <div class="auth-brand">
         <span class="logo">◆</span>
         <h2>AI Agent 平台</h2>
       </div>
-      <input id="auth-user" placeholder="用户名" />
-      <input id="auth-pass" type="password" placeholder="密码" />
+
+      <!-- 模式切换标签：login / register / reset -->
+      <div class="auth-tabs">
+        <button class="auth-tab active" data-tab="login">登录</button>
+        <button class="auth-tab" data-tab="register">注册</button>
+        <button class="auth-tab" data-tab="reset">找回密码</button>
+      </div>
+
+      <!-- 账号：登录态是"用户名/邮箱/手机号"通用；注册/找回态不用这个字段 -->
+      <input id="auth-account" class="login-only" placeholder="用户名 / 邮箱 / 手机号" autocomplete="username" />
+      <!-- 用户名：仅注册 -->
+      <input id="auth-user" class="register-only" placeholder="用户名（注册后用于登录）" autocomplete="username" />
+      <!-- 邮箱：注册 + 找回 -->
+      <input id="auth-email" class="register-only reset-only" type="email" placeholder="邮箱" autocomplete="email" />
+      <!-- 验证码：注册 + 找回，带一个"发送验证码"按钮 -->
+      <div class="code-row register-only reset-only">
+        <input id="auth-code" placeholder="6 位验证码" inputmode="numeric" maxlength="6" autocomplete="one-time-code" />
+        <button id="btn-send-code" class="code-btn" type="button">发送验证码</button>
+      </div>
+      <!-- 密码：登录 + 注册；新密码：找回 -->
+      <input id="auth-pass" class="login-only register-only" type="password" placeholder="密码" autocomplete="current-password" />
+      <input id="auth-newpass" class="reset-only" type="password" placeholder="新密码" autocomplete="new-password" />
+
       <div class="auth-actions">
-        <button id="btn-login" class="primary">登录</button>
-        <button id="btn-register" class="ghost">注册</button>
+        <button id="btn-login" class="primary login-only">登录</button>
+        <button id="btn-register" class="primary register-only">注册</button>
+        <button id="btn-reset" class="primary reset-only">重置密码</button>
       </div>
       <div id="auth-msg" class="error"></div>
     </div>

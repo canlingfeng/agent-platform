@@ -6,13 +6,31 @@
 from pydantic import BaseModel, Field
 
 
+class SendCodeRequest(BaseModel):
+    """发送验证码请求。scene 用正则白名单，挡住任意场景注入。"""
+    email: str = Field(..., min_length=1, description="接收验证码的邮箱")
+    scene: str = Field(..., pattern="^(register|reset_password)$",
+                       description="场景：register 注册 / reset_password 找回密码")
+
+
 class RegisterRequest(BaseModel):
+    """注册：必须带邮箱验证码。码错误/过期由 otp_store.verify 判定，不在此校验。"""
     username: str = Field(..., min_length=1, description="登录名")
     password: str = Field(..., min_length=1, description="密码（bcrypt 哈希后落库，绝不明文）")
+    email: str = Field(..., min_length=1, description="邮箱（已通过验证码验证）")
+    code: str = Field(..., min_length=6, max_length=6, description="6 位邮箱验证码")
+
+
+class ResetPasswordRequest(BaseModel):
+    """找回密码：邮箱 + 验证码 + 新密码。"""
+    email: str = Field(..., min_length=1, description="邮箱")
+    code: str = Field(..., min_length=6, max_length=6, description="6 位邮箱验证码")
+    new_password: str = Field(..., min_length=1, description="新密码")
 
 
 class LoginRequest(BaseModel):
-    username: str
+    """登录：account 支持用户名 / 邮箱 / 手机号三种形态（多态登录）。"""
+    account: str = Field(..., min_length=1, description="用户名 / 邮箱 / 手机号")
     password: str
 
 

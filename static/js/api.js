@@ -18,25 +18,70 @@ function authHeaders() {
   return h;
 }
 
-// 注册：POST /api/v1/auth/register → { access_token, token_type, username }
-export async function register(username, password) {
-  const r = await fetch("/api/v1/auth/register", {
+// 统一错误文案提取：后端错误体是 {"detail": "字符串"} 或
+// {"detail": {"error":"...", "message":"人话", "retry_after":N}}
+// 前端优先显示 message，让 429/400 的具体原因能直接呈现给用户。
+async function authErrorMessage(r, fallback) {
+  let msg = fallback + " " + r.status;
+  let retryAfter = null;
+  try {
+    const body = await r.json();
+    const d = body.detail;
+    if (typeof d === "string") msg = d;
+    else if (d && typeof d === "object") {
+      if (d.message) msg = d.message;
+      if (d.retry_after != null) retryAfter = d.retry_after;
+    }
+  } catch { /* 非 JSON 错误体，保留默认文案 */ }
+  const err = new Error(msg);
+  err.status = r.status;
+  err.retryAfter = retryAfter;   // 429 时附带，供 app.js 校正倒计时
+  return err;
+}
+
+// 发送验证码：POST /api/v1/auth/send-code → { ok:true }
+// scene 必须是 register 或 reset_password（后端 Pydantic 正则白名单校验）。
+export async function sendCode(email, scene) {
+  const r = await fetch("/api/v1/auth/send-code", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ email, scene }),
   });
-  if (!r.ok) throw new Error("注册失败 " + r.status);
+  if (!r.ok) throw await authErrorMessage(r, "发送验证码失败");
   return r.json();
 }
 
-// 登录：POST /api/v1/auth/login → 同样回 token。拿到 token 后调 setToken 存起来。
-export async function login(username, password) {
+// 注册（邮箱验证码）：POST /api/v1/auth/register → token
+export async function register(username, password, email, code) {
+  const r = await fetch("/api/v1/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password, email, code }),
+  });
+  if (!r.ok) throw await authErrorMessage(r, "注册失败");
+  return r.json();
+}
+
+// 找回密码：POST /api/v1/auth/reset-password → { ok:true }
+// 成功不返回 token：改密触发 token_version+1 吊销全部旧 token，强制重新登录。
+export async function resetPassword(email, code, newPassword) {
+  const r = await fetch("/api/v1/auth/reset-password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, code, new_password: newPassword }),
+  });
+  if (!r.ok) throw await authErrorMessage(r, "重置密码失败");
+  return r.json();
+}
+
+// 登录：POST /api/v1/auth/login → token。account 支持用户名/邮箱/手机号。
+export async function login(account, password) {
   const r = await fetch("/api/v1/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ account, password }),
   });
-  if (!r.ok) throw new Error("登录失败 " + r.status);
+  if (!r.ok) throw await authErrorMessage(r, "登录失败");
   return r.json();
 }
 
