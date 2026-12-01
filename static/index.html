@@ -22,10 +22,10 @@
       <input id="auth-account" data-show="login" placeholder="用户名 / 邮箱 / 手机号" autocomplete="username" />
       <!-- 用户名：仅注册态 -->
       <input id="auth-user" data-show="register" placeholder="用户名（注册后用于登录）" autocomplete="username" />
-      <!-- 邮箱：注册 + 找回 -->
-      <input id="auth-email" data-show="register reset" type="email" placeholder="邮箱" autocomplete="email" />
-      <!-- 验证码：注册 + 找回，带一个"发送验证码"按钮 -->
-      <div class="code-row" data-show="register reset">
+      <!-- 邮箱：注册 + 找回 + 绑定 -->
+      <input id="auth-email" data-show="register reset bind" type="email" placeholder="邮箱" autocomplete="email" />
+      <!-- 验证码：注册 + 找回 + 绑定，带一个"发送验证码"按钮 -->
+      <div class="code-row" data-show="register reset bind">
         <input id="auth-code" placeholder="6 位验证码" inputmode="numeric" maxlength="6" autocomplete="one-time-code" />
         <button id="btn-send-code" class="code-btn" type="button">发送验证码</button>
       </div>
@@ -37,10 +37,11 @@
         <button id="btn-login" class="primary" data-show="login">登录</button>
         <button id="btn-register" class="primary" data-show="register">注册</button>
         <button id="btn-reset" class="primary" data-show="reset">重置密码</button>
+        <button id="btn-bind" class="primary" data-show="bind">绑定邮箱并继续</button>
       </div>
       <div id="auth-msg" class="error"></div>
 
-      <!-- 底部链接：登录态给"找回密码 / 注册账号"；其余态给"返回登录" -->
+      <!-- 底部链接：登录态给"找回密码 / 注册账号"；其余态给"返回登录"；绑定态给"退出登录" -->
       <div class="auth-links">
         <span data-show="login">
           <button class="auth-link" data-goto="reset">找回密码</button>
@@ -49,6 +50,9 @@
         </span>
         <span data-show="register reset">
           <button class="auth-link" data-goto="login">返回登录</button>
+        </span>
+        <span data-show="bind">
+          <button class="auth-link" id="btn-bind-logout">退出登录</button>
         </span>
       </div>
     </div>

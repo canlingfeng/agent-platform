@@ -9,8 +9,8 @@ from pydantic import BaseModel, Field
 class SendCodeRequest(BaseModel):
     """发送验证码请求。scene 用正则白名单，挡住任意场景注入。"""
     email: str = Field(..., min_length=1, description="接收验证码的邮箱")
-    scene: str = Field(..., pattern="^(register|reset_password)$",
-                       description="场景：register 注册 / reset_password 找回密码")
+    scene: str = Field(..., pattern="^(register|reset_password|bind)$",
+                       description="场景：register 注册 / reset_password 找回密码 / bind 绑定邮箱")
 
 
 class RegisterRequest(BaseModel):
@@ -34,10 +34,24 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class BindEmailRequest(BaseModel):
+    """绑定邮箱：登录态下调用，需带邮箱验证码证明邮箱所有权。"""
+    email: str = Field(..., min_length=1, description="要绑定的邮箱")
+    code: str = Field(..., min_length=6, max_length=6, description="6 位邮箱验证码")
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     username: str
+    # 未绑定邮箱的老用户：前端据此强制引导到绑定页，否则无法找回密码
+    needs_bind_email: bool = False
+
+
+class MeResponse(BaseModel):
+    """当前用户状态：前端 boot 时判断是否强制绑定邮箱（刷新场景）。"""
+    username: str
+    needs_bind_email: bool
 
 
 class SessionCreateRequest(BaseModel):

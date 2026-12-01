@@ -85,6 +85,26 @@ export async function login(account, password) {
   return r.json();
 }
 
+// 绑定邮箱：POST /api/v1/auth/bind-email（Bearer）。身份由 token 证明。
+export async function bindEmail(email, code) {
+  const r = await fetch("/api/v1/auth/bind-email", {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({ email, code }),
+  });
+  if (!r.ok) throw await authErrorMessage(r, "绑定邮箱失败");
+  return r.json();
+}
+
+// 当前用户状态：GET /api/v1/auth/me（Bearer）→ { username, needs_bind_email }
+// boot 时调用，判断刷新后是否仍需强制绑定邮箱。
+export async function getMe() {
+  const r = await fetch("/api/v1/auth/me", { headers: authHeaders() });
+  if (r.status === 401) { clearToken(); throw new Error("登录已失效"); }
+  if (!r.ok) throw new Error("获取用户信息失败 " + r.status);
+  return r.json();
+}
+
 // 会话列表：GET /api/v1/sessions（Bearer）。401 说明 token 失效，清掉重登。
 export async function listSessions() {
   const r = await fetch("/api/v1/sessions", { headers: authHeaders() });

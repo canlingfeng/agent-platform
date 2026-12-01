@@ -8,11 +8,13 @@
   - 注册/登录/找回密码失败一律不泄露"账号是否存在"（防枚举）；
   - 验证码明文只在服务端内存中流转，任何响应体都不含 code。
 """
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from api.deps import create_access_token
+from api.deps import create_access_token, get_current_user
 from api.schemas import (
+    BindEmailRequest,
     LoginRequest,
+    MeResponse,
     RegisterRequest,
     ResetPasswordRequest,
     SendCodeRequest,
@@ -82,7 +84,9 @@ def register(req: RegisterRequest):
             detail={"error": "conflict", "message": "注册失败，请更换用户名或邮箱"},
         )
     token = create_access_token(user)
-    return TokenResponse(access_token=token, username=user["username"])
+    # 注册必带邮箱，故不需要引导绑定
+    return TokenResponse(access_token=token, username=user["username"],
+                         needs_bind_email=False)
 
 
 @router.post("/reset-password")
@@ -122,4 +126,40 @@ def login(req: LoginRequest):
             detail="账号或密码错误",
         )
     token = create_access_token(user)
-    return TokenResponse(access_token=token, username=user["username"])
+    # 老用户可能没有邮箱（email 为 NULL），前端据此强制引导绑定后再进主界面
+    needs_bind = not bool((user.get("email") or "").strip())
+    return TokenResponse(access_token=token, username=user["username"],
+                         needs_bind_email=needs_bind)
+
+
+@router.post("/bind-email")
+def bind_email(req: BindEmailRequest,
+               user: dict = Depends(get_current_user)):
+    """绑定邮箱（登录态）：验证码证明邮箱可用 → 原子写入。
+
+    身份由 JWT（get_current_user）证明，无需再输密码；
+    scene=bind 的验证码与注册/找回码隔离，互不消费。
+    邮箱被他人占用 → 409；已绑过 → 返回 ok（幂等，配合前端跳过）。
+    """
+    if not otp_store.verify(req.email, "email", "bind", req.code):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": "invalid_code", "message": "验证码错误或已过期"},
+        )
+    result = user_store.bind_email(user["id"], req.email)
+    if result == "conflict":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"error": "conflict", "message": "该邮箱已被其他账号使用"},
+        )
+    return {"ok": True}
+
+
+@router.get("/me", response_model=MeResponse)
+def me(user: dict = Depends(get_current_user)):
+    """当前用户状态：从库里实时读 email，供前端 boot 判断是否需要强制绑定。
+    实时查询而非 JWT 快照，保证绑定成功后刷新立即放行。"""
+    return MeResponse(
+        username=user["username"],
+        needs_bind_email=not bool((user.get("email") or "").strip()),
+    )

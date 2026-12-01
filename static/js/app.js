@@ -50,6 +50,7 @@ const AUTH_COPY = {
   login:    { title: "密码登录", sub: "请使用账号和密码登录" },
   register: { title: "注册账号", sub: "填写邮箱并获取验证码以完成注册" },
   reset:    { title: "找回密码", sub: "通过邮箱验证码重置密码" },
+  bind:     { title: "绑定邮箱", sub: "为账号绑定邮箱，以便后续找回密码" },
 };
 
 // 按 data-show 显隐字段：元素的 data-show 是空格分隔的模式列表，
@@ -89,7 +90,10 @@ async function sendCode() {
   btn.disabled = true;
   btn.textContent = "发送中…";
   try {
-    const scene = state.authMode === "reset" ? "reset_password" : "register";
+    // 场景由前端模式决定：reset→reset_password，bind→bind，其余→register。
+    // 后端会强校验 scene 白名单，前端篡改也过不了。
+    const scene = state.authMode === "reset" ? "reset_password"
+                : state.authMode === "bind" ? "bind" : "register";
     await api.sendCode(email, scene);
     $("auth-msg").style.color = "#1a73e8";
     $("auth-msg").textContent = "验证码已发送，请查收（5 分钟内有效）";
@@ -193,6 +197,15 @@ async function boot() {
   const name = whoami();
   if (name) $("user-name").textContent = name;
   if (api.getToken()) {
+    // 先查当前用户状态：未绑定邮箱的老用户强制跳绑定页（刷新也拦得住）
+    try {
+      const me = await api.getMe();
+      if (me.needs_bind_email) {
+        showAuth();
+        setAuthMode("bind");
+        return;
+      }
+    } catch (e) { console.error("获取用户信息失败", e); }
     showApp();
     // refreshSessions 抛 401（token 失效）时不能中断启动，否则 loadConfig 不执行、界面半残
     try { await refreshSessions(); } catch (e) { console.error("拉会话列表失败", e); }
@@ -241,6 +254,15 @@ async function doAuth(mode) {
       msg.style.color = "#1a73e8";
       msg.textContent = "密码已重置，请重新登录";
       setAuthMode("login");
+    } else if (mode === "bind") {
+      const email = $("auth-email").value.trim();
+      const code = $("auth-code").value.trim();
+      if (!email || !code) { msg.textContent = "请填写邮箱和验证码"; return; }
+      state.authBusy = true;
+      // token 已在本地（登录时存的），bind-email 带 Bearer 调用。
+      // 绑定不改 token_version，当前 token 仍有效，直接进主界面。
+      await api.bindEmail(email, code);
+      enterApp({ access_token: api.getToken(), username: whoami() || "" });
     }
   } catch (e) {
     msg.style.color = "#d93025";
@@ -255,6 +277,13 @@ function enterApp(data) {
   api.setToken(data.access_token);     // JWT 存进 localStorage（XSS 取舍见下方注释）
   const name = whoami();
   if (name) $("user-name").textContent = name;
+  // 老用户未绑定邮箱：token 已存，但先强制引导绑定（否则无法找回密码）。
+  // 绑定成功后再次进入这里时 data.needs_bind_email 缺省为假，正常放行。
+  if (data.needs_bind_email === true) {
+    showAuth();
+    setAuthMode("bind");
+    return;
+  }
   showApp();
   refreshSessions();
   loadConfig();
@@ -957,6 +986,8 @@ window.addEventListener("DOMContentLoaded", () => {
   $("btn-login").onclick = () => doAuth("login");
   $("btn-register").onclick = () => doAuth("register");
   $("btn-reset").onclick = () => doAuth("reset");
+  $("btn-bind").onclick = () => doAuth("bind");
+  $("btn-bind-logout").onclick = logout;
   $("btn-send-code").onclick = sendCode;
   $("btn-new").onclick = newSession;
   $("btn-send").onclick = send;

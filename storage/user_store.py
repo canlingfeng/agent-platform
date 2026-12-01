@@ -97,15 +97,16 @@ def authenticate_account(account: str, password: str) -> dict | None:
 
 
 def get_user_by_uuid(user_uuid: str) -> dict | None:
-    rows = query("SELECT id, uuid, username, role, status, token_version, created_at "
-                 "FROM users WHERE uuid=%s", (user_uuid,))
+    # 带 email/email_verified：登录响应据此判断是否需要引导绑定邮箱（needs_bind）
+    rows = query("SELECT id, uuid, username, email, email_verified, role, status, "
+                 "token_version, created_at FROM users WHERE uuid=%s", (user_uuid,))
     return rows[0] if rows else None
 
 
 def get_user_by_id(user_id: int) -> dict | None:
     """按内部主键 id 取用户（JWT 解析出 sub=user_id 后用）。只返回安全字段。"""
-    rows = query("SELECT id, uuid, username, role, status, token_version, created_at "
-                 "FROM users WHERE id=%s", (user_id,))
+    rows = query("SELECT id, uuid, username, email, email_verified, role, status, "
+                 "token_version, created_at FROM users WHERE id=%s", (user_id,))
     return rows[0] if rows else None
 
 
@@ -357,6 +358,28 @@ def update_password(user_id:int,new_password:str)->bool:
         (pw_hash, user_id),
     )
     return affected>0
+
+
+def bind_email(user_id: int, email: str) -> str:
+    """给已登录用户绑定邮箱（绑定前验证码已证明该邮箱可用）。
+
+    返回："ok" 成功 / "already" 该用户已有邮箱 / "conflict" 邮箱被他人占用。
+    用条件 UPDATE（email IS NULL）做原子再校验，防并发重复绑定覆盖老邮箱：
+    即使两个请求同时进来，只有第一个能把 NULL 改成值，第二个 affected=0。
+    唯一键冲突（uk_users_email）由 IntegrityError 兜底，避免"先查后写"竞态。
+    """
+    normalized = (email or "").strip().lower()
+    if not normalized:
+        raise ValueError("邮箱不能为空")
+    try:
+        affected = execute(
+            "UPDATE users SET email = %s, email_verified = 1 "
+            "WHERE id = %s AND email IS NULL",
+            (normalized, user_id),
+        )
+    except IntegrityError:
+        return "conflict"
+    return "ok" if affected == 1 else "already"
 
 
 if __name__ == "__main__":
