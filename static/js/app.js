@@ -45,14 +45,32 @@ function startCodeCountdown(seconds) {
   codeTimer = setInterval(tick, 1000);
 }
 
-// 切换认证模式：更新 data-mode（CSS 据此显隐字段）、标签高亮、清空提示与倒计时。
+// 三态文案：标题 + 副标题，按模式切换
+const AUTH_COPY = {
+  login:    { title: "密码登录", sub: "请使用账号和密码登录" },
+  register: { title: "注册账号", sub: "填写邮箱并获取验证码以完成注册" },
+  reset:    { title: "找回密码", sub: "通过邮箱验证码重置密码" },
+};
+
+// 按 data-show 显隐字段：元素的 data-show 是空格分隔的模式列表，
+// 命中当前模式就去掉 hidden，否则加上。彻底避开"一个元素带两个互斥类"的 bug。
+function applyAuthVisibility(mode) {
+  document.querySelectorAll("[data-show]").forEach((el) => {
+    const modes = el.dataset.show.split(/\s+/);
+    el.hidden = !modes.includes(mode);
+  });
+  const copy = AUTH_COPY[mode];
+  $("auth-title").textContent = copy.title;
+  $("auth-subtitle").textContent = copy.sub;
+}
+
+// 切换认证模式：按 data-show 显隐字段、改标题副标题、清空提示与倒计时。
 function setAuthMode(mode) {
   state.authMode = mode;
   $("auth").setAttribute("data-mode", mode);
-  document.querySelectorAll(".auth-tab").forEach((tab) => {
-    tab.classList.toggle("active", tab.dataset.tab === mode);
-  });
+  applyAuthVisibility(mode);
   $("auth-msg").textContent = "";
+  $("auth-msg").style.color = "#d93025";
   // 切换模式时清掉倒计时（不同场景的码各算各的，别让 register 的冷却影响 reset）
   if (codeTimer) { clearInterval(codeTimer); codeTimer = null; }
   codeDeadline = 0;
@@ -932,9 +950,9 @@ function logout() { api.clearToken(); location.reload(); }
 
 // 事件绑定：等 DOM 就绪再绑，避免取不到元素
 window.addEventListener("DOMContentLoaded", () => {
-  // 认证三态：标签切换 + 三个提交按钮 + 发送验证码
-  document.querySelectorAll(".auth-tab").forEach((tab) => {
-    tab.onclick = () => setAuthMode(tab.dataset.tab);
+  // 认证三态：底部链接切换 + 三个提交按钮 + 发送验证码
+  document.querySelectorAll(".auth-link").forEach((link) => {
+    link.onclick = () => setAuthMode(link.dataset.goto);
   });
   $("btn-login").onclick = () => doAuth("login");
   $("btn-register").onclick = () => doAuth("register");

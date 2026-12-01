@@ -16,41 +16,40 @@ body {
 }
 button { font: inherit; cursor: pointer; border: none; background: none; color: inherit; }
 
-/* ---------- 登录 / 注册 ---------- */
-#auth { height: 100vh; padding-top: 12vh; background: #f7f7f8; }
+/* ---------- 登录 / 注册（密码登录样式） ---------- */
+#auth { height: 100vh; padding-top: 12vh; background: #fff; }
 .auth-card {
-  width: 340px; margin: 0 auto; padding: 28px 24px;
-  background: #fff; border: 1px solid #e8e8eb; border-radius: 14px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .05);
+  width: 360px; margin: 0 auto; padding: 32px 28px;
+  background: #fff; border-radius: 14px;
 }
-.auth-brand { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; }
-.auth-brand h2 { font-size: 17px; margin: 0; font-weight: 600; }
+/* 标题 + 副标题：居中，仿密码登录页 */
+.auth-title { font-size: 22px; text-align: center; margin: 0 0 8px; font-weight: 600; color: #202124; }
+.auth-subtitle { font-size: 13px; text-align: center; margin: 0 0 24px; color: #5f6368; }
 .logo { color: #1a73e8; font-size: 15px; }
 #auth input {
-  width: 100%; padding: 10px 12px; margin-bottom: 12px;
+  width: 100%; padding: 11px 12px; margin-bottom: 12px; box-sizing: border-box;
   border: 1px solid #dfe1e5; border-radius: 8px; font-size: 14px; outline: none;
 }
 #auth input:focus { border-color: #1a73e8; }
 .auth-actions { display: flex; gap: 8px; margin-top: 4px; }
-.auth-actions button { flex: 1; padding: 10px; border-radius: 8px; font-size: 14px; }
+.auth-actions button { flex: 1; padding: 11px; border-radius: 8px; font-size: 14px; }
 .auth-actions .primary { background: #1a73e8; color: #fff; }
 .auth-actions .primary:hover { background: #1765cc; }
 .auth-actions .ghost { background: #f1f3f4; color: #3c4043; }
 .auth-actions .ghost:hover { background: #e8eaed; }
 .error { color: #d93025; font-size: 13px; min-height: 18px; margin-top: 10px; }
 
-/* ---------- 三态切换：标签 + 字段显隐 ---------- */
-.auth-tabs { display: flex; gap: 4px; margin-bottom: 18px; border-bottom: 1px solid #e8e8eb; }
-.auth-tab {
-  flex: 1; padding: 8px 4px; font-size: 13px; color: #5f6368;
-  border-bottom: 2px solid transparent; border-radius: 0;
+/* ---------- 底部链接：找回密码 / 注册账号 / 返回登录 ---------- */
+.auth-links { text-align: center; margin-top: 8px; font-size: 13px; }
+.auth-link {
+  color: #5f6368; padding: 0; font-size: 13px; background: none;
 }
-.auth-tab.active { color: #1a73e8; border-bottom-color: #1a73e8; font-weight: 600; }
+.auth-link:hover { color: #1a73e8; text-decoration: underline; }
+.link-sep { color: #dadce0; margin: 0 10px; }
 
-/* 按 data-mode 显隐字段：JS 给 #auth 设置 data-mode="login|register|reset" */
-#auth[data-mode="login"]    .register-only, #auth[data-mode="login"]    .reset-only   { display: none; }
-#auth[data-mode="register"] .login-only,    #auth[data-mode="register"] .reset-only   { display: none; }
-#auth[data-mode="reset"]    .login-only,    #auth[data-mode="reset"]    .register-only{ display: none; }
+/* 按 data-show 显隐：JS 遍历带 data-show 的元素，命中当前模式才显示。
+   用 [hidden] 而非 display:none，是为了让 JS 只切一个属性、不碰内联样式。 */
+[data-show][hidden] { display: none !important; }
 
 /* 验证码行：输入框 + 发送按钮并排 */
 .code-row { display: flex; gap: 8px; }
